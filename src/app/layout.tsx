@@ -1,7 +1,5 @@
 import type { Metadata } from 'next';
 import { Inter, Space_Grotesk } from 'next/font/google';
-import { Analytics } from '@vercel/analytics/next';
-import VisitorTracker from '@/components/VisitorTracker';
 import './globals.css';
 
 const spaceGrotesk = Space_Grotesk({
@@ -27,8 +25,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${spaceGrotesk.variable} ${inter.variable} h-full`}>
       <body className="flex min-h-full flex-col">
         {children}
-        <VisitorTracker />
-        <Analytics />
       </body>
     </html>
   );
