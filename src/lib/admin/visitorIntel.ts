@@ -70,12 +70,18 @@ function isPrivateOrLocalIp(ip: string): boolean {
 }
 
 /**
- * Reads the caller's IP from proxy headers (Vercel/most reverse proxies set
- * x-forwarded-for). Route Handlers have no raw socket access, so this is
- * inherently best-effort and absent entirely on some hosts — an accepted
- * limitation, documented in docs/VISITOR_ANALYTICS.md.
+ * Reads the caller's IP from proxy headers. Route Handlers have no raw socket
+ * access, so this is inherently best-effort and absent entirely on some
+ * hosts — an accepted limitation, documented in docs/VISITOR_ANALYTICS.md.
+ *
+ * CF-Connecting-IP first: on Cloudflare (the production host) it is set by
+ * Cloudflare itself and overwrites any client-sent value, so it can't be
+ * spoofed — unlike x-forwarded-for, which a client can pre-fill. Elsewhere
+ * (Vercel, most reverse proxies) x-forwarded-for / x-real-ip are used.
  */
 export function getRequestIp(headers: Headers): string | null {
+  const cloudflareIp = headers.get('cf-connecting-ip');
+  if (cloudflareIp) return cloudflareIp.trim();
   const forwardedFor = headers.get('x-forwarded-for');
   if (forwardedFor) return forwardedFor.split(',')[0]?.trim() || null;
   return headers.get('x-real-ip');

@@ -1,6 +1,6 @@
 /**
  * Node-only admin credential verification. Never import this from
- * src/proxy.ts or src/lib/admin/session.ts — the Edge runtime doesn't have
+ * src/middleware.ts or src/lib/admin/session.ts — the Edge runtime doesn't have
  * `node:crypto`. This module is only used by the login route handler, which
  * runs on the Node runtime by default. Password hashing itself lives in
  * src/lib/security/password.ts, shared with customer auth.

@@ -3,7 +3,7 @@ import { requirePayPalConfigured, PayPalApiError } from '@/lib/paypal/client';
 import { capturePayPalOrder } from '@/lib/paypal/orders';
 import { getCustomerSession } from '@/lib/customer/getSession';
 import { getPendingCheckout, deletePendingCheckout } from '@/lib/checkout/pendingCheckouts';
-import { hasProcessedEvent, markEventProcessed } from '@/lib/checkout/processedEvents';
+import { fulfillOnce } from '@/lib/checkout/processedEvents';
 import { fulfillPendingCheckout } from '@/lib/checkout/fulfillPendingCheckout';
 
 export const runtime = 'nodejs';
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Missing PayPal order id.' }, { status: 400 });
   }
 
-  const pending = getPendingCheckout(orderId);
+  const pending = await getPendingCheckout(orderId);
   if (!pending) {
     return NextResponse.json({ error: 'This order was not found or has already been processed.' }, { status: 404 });
   }
@@ -52,11 +52,11 @@ export async function POST(request: NextRequest) {
       // Same idempotency ledger the webhook uses (src/lib/checkout/processedEvents.ts)
       // — if the webhook for this same capture already fulfilled it, skip.
       const idempotencyKey = `paypal:capture:${capture.captureId}`;
-      if (!hasProcessedEvent(idempotencyKey)) {
-        await fulfillPendingCheckout(pending, capture.captureId);
-        markEventProcessed(idempotencyKey);
-      }
-      deletePendingCheckout(orderId);
+      // fulfillOnce claims the key atomically, so this route and the webhook
+      // racing on the same capture can't both create an order.
+      const captureId = capture.captureId;
+      await fulfillOnce(idempotencyKey, () => fulfillPendingCheckout(pending, captureId));
+      await deletePendingCheckout(orderId);
       return NextResponse.json({ status: 'COMPLETED' });
     }
 

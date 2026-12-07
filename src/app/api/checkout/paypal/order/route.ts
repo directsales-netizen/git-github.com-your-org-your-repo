@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requirePayPalConfigured, PayPalApiError } from '@/lib/paypal/client';
 import { createPayPalOrder } from '@/lib/paypal/orders';
-import { stashPendingCheckout } from '@/lib/checkout/pendingCheckouts';
+import { stashPendingCheckout, requireDurableCheckoutStorage } from '@/lib/checkout/pendingCheckouts';
 import { prepareDirectCheckout, type CheckoutRequestBody } from '@/lib/checkout/prepareCheckout';
 
 export const runtime = 'nodejs';
@@ -21,12 +21,15 @@ export async function POST(request: NextRequest) {
   const configured = requirePayPalConfigured();
   if (!configured.ok) return configured.response;
 
+  const storageUnavailable = requireDurableCheckoutStorage();
+  if (storageUnavailable) return storageUnavailable;
+
   const { email, name, items: verifiedItems, subtotal, notes, phone, shippingAddress, clientIp } = prepared;
 
   try {
     const order = await createPayPalOrder({ amount: subtotal, shippingAddress });
 
-    stashPendingCheckout(order.id, {
+    await stashPendingCheckout(order.id, {
       email,
       name,
       items: verifiedItems,

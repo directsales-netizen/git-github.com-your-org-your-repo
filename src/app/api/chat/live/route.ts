@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { VISITOR_ID_COOKIE } from '@/app/api/visitor/track/route';
+import { VISITOR_ID_COOKIE } from '@/lib/visitorCookie';
 import { getLiveConversation, getAdminMessagesSince } from '@/lib/admin/liveChatStore';
 
 export const runtime = 'nodejs';

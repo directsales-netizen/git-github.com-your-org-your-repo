@@ -1,3 +1,11 @@
+/**
+ * Edge middleware (was src/proxy.ts). Deliberately the edge-runtime
+ * `middleware.ts` convention rather than Next 16's Node.js `proxy.ts`:
+ * on Cloudflare Workers (via @opennextjs/cloudflare) Node.js middleware is
+ * experimental and unsupported, while edge middleware is fully supported.
+ * Everything imported here is already edge-safe (Web Crypto only, no
+ * node:crypto) — see the header comments in src/lib/admin/session.ts etc.
+ */
 import { NextResponse, type NextRequest } from 'next/server';
 import { ADMIN_SESSION_COOKIE, getSessionTtlSeconds, signSession, verifySessionToken } from '@/lib/admin/session';
 import { ADMIN_REMEMBER_COOKIE, REMEMBER_TTL_SECONDS, signRememberToken, verifyRememberToken } from '@/lib/admin/rememberToken';
@@ -100,7 +108,7 @@ async function tryRefreshAdminSession(request: NextRequest): Promise<NextRespons
  * deliberately not merged (different cookies, different session codecs, see
  * src/lib/customer/session.ts) so a bug in one path can't affect the other.
  */
-export async function proxy(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith('/account') || pathname.startsWith('/api/customer')) {

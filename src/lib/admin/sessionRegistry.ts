@@ -1,7 +1,7 @@
 /**
  * In-memory registry of "keep me logged in" refresh sessions, keyed by
  * `sid`. Edge-safe (no `node:crypto`), so it's importable directly from
- * src/proxy.ts as well as Node route handlers. Same accepted limitation as
+ * src/middleware.ts as well as Node route handlers. Same accepted limitation as
  * every other mock store in this app (src/lib/globalStore.ts): resets on
  * restart, and on Vercel serverless production a request may land on a
  * cold instance that has never seen a given sid — that case is treated as

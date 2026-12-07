@@ -1,5 +1,5 @@
 /**
- * Node-only (uses node:crypto) — never import from src/proxy.ts or
+ * Node-only (uses node:crypto) — never import from src/middleware.ts or
  * src/lib/admin/session.ts, the Edge runtime doesn't have node:crypto.
  * Gates every mutating admin action behind an SMS PIN sent to the
  * SuperAdmin's phone (src/lib/sms/vonage.ts), on top of the session check

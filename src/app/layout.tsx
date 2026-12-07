@@ -28,7 +28,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-full flex-col">
         {children}
         <VisitorTracker />
-        <Analytics />
+        {/* Vercel Web Analytics only works when hosted on Vercel; elsewhere (Cloudflare) its script 404s. The site's own VisitorTracker analytics run everywhere. */}
+        {process.env.VERCEL ? <Analytics /> : null}
       </body>
     </html>
   );

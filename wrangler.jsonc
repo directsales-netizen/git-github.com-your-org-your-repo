@@ -1,0 +1,40 @@
+/**
+ * Cloudflare Workers config for the production site.
+ * Built by @opennextjs/cloudflare: `npm run deploy` (or Cloudflare Workers
+ * Builds connected to this GitHub repo) runs `opennextjs-cloudflare build`,
+ * which turns the Next.js build into .open-next/worker.js + static assets.
+ *
+ * Secrets (Stripe keys, Upstash Redis URL/token, etc.) are NOT set here —
+ * add them in the Cloudflare dashboard (Workers & Pages → premiumtechnoir →
+ * Settings → Variables and Secrets) so they never land in git.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "premiumtechnoir",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-15",
+  // nodejs_compat: the app's API routes use Node APIs (node:crypto for
+  // webhook signatures, the Stripe/Upstash SDKs). global_fetch_strictly_public:
+  // server-side fetch can only reach public internet hosts.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Lets the worker call itself (used by OpenNext for cache revalidation).
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "premiumtechnoir"
+    }
+  ],
+  "images": {
+    // next/image optimization via Cloudflare Images (free plan includes a
+    // monthly allowance of unique transformations).
+    "binding": "IMAGES"
+  },
+  "observability": {
+    // Keeps request logs in the dashboard so failed checkouts/webhooks can be debugged.
+    "enabled": true
+  }
+}

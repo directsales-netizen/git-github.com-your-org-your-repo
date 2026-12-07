@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import type Stripe from 'stripe';
 import { requireStripeConfigured } from '@/lib/stripe/client';
 import { getPendingCheckout, deletePendingCheckout } from '@/lib/checkout/pendingCheckouts';
-import { hasProcessedEvent, markEventProcessed } from '@/lib/checkout/processedEvents';
+import { hasProcessedEvent, markEventProcessed, fulfillOnce } from '@/lib/checkout/processedEvents';
 import { fulfillPendingCheckout } from '@/lib/checkout/fulfillPendingCheckout';
 import type { StripeRiskSignals } from '@/lib/fraud/riskEngine';
 import { recordDispute } from '@/lib/fraud/disputes';
@@ -50,7 +50,10 @@ export async function POST(request: NextRequest) {
   let event: Stripe.Event;
   try {
     if (!signature) throw new Error('Missing stripe-signature header');
-    event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    // Async variant: on Cloudflare Workers the Stripe SDK verifies signatures
+    // with Web Crypto (SubtleCrypto), which only has an async API — the
+    // synchronous constructEvent() throws there. Works identically on Node.
+    event = await stripe.webhooks.constructEventAsync(rawBody, signature, webhookSecret);
   } catch (error) {
     console.error('[stripe webhook] Signature verification failed:', error);
     return NextResponse.json({ error: 'Invalid signature.' }, { status: 400 });
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest) {
 
   // Stripe delivers webhooks at-least-once — this makes redelivery a no-op
   // instead of double-fulfilling an order.
-  if (hasProcessedEvent(event.id)) {
+  if (await hasProcessedEvent(event.id)) {
     return NextResponse.json({ received: true });
   }
 
@@ -66,7 +69,7 @@ export async function POST(request: NextRequest) {
     // Hosted-redirect flow — only the purchase-inquiry approval email link
     // uses this today (see src/app/api/admin/purchase-inquiries/[id]/route.ts).
     const session = event.data.object as Stripe.Checkout.Session;
-    const pending = getPendingCheckout(session.id);
+    const pending = await getPendingCheckout(session.id);
 
     if (!pending) {
       console.warn(`[stripe webhook] No pending checkout found for session ${session.id} — ignoring.`);
@@ -74,8 +77,10 @@ export async function POST(request: NextRequest) {
       // A refund is issued against the PaymentIntent, not the Checkout Session.
       const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
       const riskSignals = paymentIntentId ? await getStripeRiskSignals(stripe, paymentIntentId) : undefined;
-      await fulfillPendingCheckout(pending, paymentIntentId ?? session.id, riskSignals);
-      deletePendingCheckout(session.id);
+      // fulfillOnce: two deliveries of the same event landing on different
+      // instances at the same moment can't both create an order.
+      await fulfillOnce(`stripe:fulfill:${session.id}`, () => fulfillPendingCheckout(pending, paymentIntentId ?? session.id, riskSignals));
+      await deletePendingCheckout(session.id);
     }
   }
 
@@ -83,14 +88,14 @@ export async function POST(request: NextRequest) {
     // Embedded Stripe Elements flow — the cart checkout page
     // (src/app/api/checkout/session/route.ts) creates the PaymentIntent.
     const paymentIntent = event.data.object as Stripe.PaymentIntent;
-    const pending = getPendingCheckout(paymentIntent.id);
+    const pending = await getPendingCheckout(paymentIntent.id);
 
     if (!pending) {
       console.warn(`[stripe webhook] No pending checkout found for payment intent ${paymentIntent.id} — ignoring.`);
     } else {
       const riskSignals = await getStripeRiskSignals(stripe, paymentIntent.id);
-      await fulfillPendingCheckout(pending, paymentIntent.id, riskSignals);
-      deletePendingCheckout(paymentIntent.id);
+      await fulfillOnce(`stripe:fulfill:${paymentIntent.id}`, () => fulfillPendingCheckout(pending, paymentIntent.id, riskSignals));
+      await deletePendingCheckout(paymentIntent.id);
     }
   }
 
@@ -114,6 +119,6 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  markEventProcessed(event.id);
+  await markEventProcessed(event.id);
   return NextResponse.json({ received: true });
 }
