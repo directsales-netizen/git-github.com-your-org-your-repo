@@ -5,7 +5,7 @@ import { encodeEvent } from '@/lib/chat/formatSSE';
 import { createEmptyContext, type ConversationContext } from '@/types/chat';
 import { recordChatbotEvent, recordContactSubmission } from '@/lib/admin/visitorAnalytics';
 import { APPOINTMENT_TYPE_LABELS } from '@/lib/chat/appointments';
-import { VISITOR_ID_COOKIE } from '@/app/api/visitor/track/route';
+import { VISITOR_ID_COOKIE } from '@/lib/visitorCookie';
 import {
   getOrCreateLiveConversation,
   appendVisitorMessage,

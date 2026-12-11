@@ -8,7 +8,7 @@ import EmptyState from '@/components/admin/EmptyState';
 import StatusBadge from '@/components/admin/StatusBadge';
 
 export default async function LiveChatTakeoverPage() {
-  // src/proxy.ts already guarantees a valid admin session before this page
+  // src/middleware.ts already guarantees a valid admin session before this page
   // renders; this route additionally requires SuperAdmin specifically —
   // same restricted-notice pattern as /admin/visitor-analytics.
   const session = await getAdminSession();

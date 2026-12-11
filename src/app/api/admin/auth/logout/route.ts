@@ -14,7 +14,7 @@ export async function POST() {
 
   // Without revoking the remember-me token here too, the very next request
   // would silently re-authenticate via the middleware's silent-refresh path
-  // (src/proxy.ts) — explicit logout must kill both cookies, not just the
+  // (src/middleware.ts) — explicit logout must kill both cookies, not just the
   // short-lived access one.
   const rememberToken = (await cookies()).get(ADMIN_REMEMBER_COOKIE)?.value;
   const rememberPayload = await verifyRememberToken(rememberToken);

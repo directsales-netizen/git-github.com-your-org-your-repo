@@ -12,7 +12,7 @@ import MicrosoftEntraID from 'next-auth/providers/microsoft-entra-id';
  * which creates/looks up the CustomerAccount and issues this app's own
  * ptn_customer_session cookie (src/lib/customer/session.ts) — the same one
  * password login/register issue. That keeps every existing consumer
- * (src/proxy.ts, checkout, /account/*) working unchanged regardless of
+ * (src/middleware.ts, checkout, /account/*) working unchanged regardless of
  * which method a customer signed in with.
  *
  * Same "disabled until configured" convention as Stripe/Resend/Vonage

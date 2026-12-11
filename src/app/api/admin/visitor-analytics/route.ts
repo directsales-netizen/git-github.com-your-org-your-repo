@@ -11,7 +11,7 @@ import {
 /**
  * SuperAdmin-only. Regular admins/editors/viewers get 403 from
  * requireSuperAdminSession, same as customers get nothing (this route lives
- * under /api/admin, already gated by src/proxy.ts requiring any admin
+ * under /api/admin, already gated by src/middleware.ts requiring any admin
  * session before this handler even runs).
  */
 export async function GET() {

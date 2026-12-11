@@ -2,10 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { parseUserAgent, lookupIpGeo, getRequestIp, maskIpForStorage } from '@/lib/admin/visitorIntel';
 import { recordVisit } from '@/lib/admin/visitorAnalytics';
+import { VISITOR_ID_COOKIE } from '@/lib/visitorCookie';
 
 export const runtime = 'nodejs';
-
-export const VISITOR_ID_COOKIE = 'ptn_visitor_id';
 
 interface TrackRequestBody {
   path?: string;

@@ -1,5 +1,5 @@
 /**
- * Edge-safe (no node:crypto) IP allow/block matching for src/proxy.ts.
+ * Edge-safe (no node:crypto) IP allow/block matching for src/middleware.ts.
  * IPv4 CIDR is supported via plain bitmask arithmetic; IPv6 patterns are
  * exact-match only (no CIDR) — a documented limitation, not an oversight,
  * consistent with this app's "no extra dependency" convention (see

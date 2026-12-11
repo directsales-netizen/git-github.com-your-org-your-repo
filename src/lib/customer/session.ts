@@ -1,6 +1,6 @@
 /**
  * Edge-safe customer session signing/verification (Web Crypto only — no
- * `node:crypto`, since this module is imported by src/proxy.ts, which runs
+ * `node:crypto`, since this module is imported by src/middleware.ts, which runs
  * on the Edge runtime). Deliberately a separate codec from
  * src/lib/admin/session.ts rather than a shared one: admin sessions are
  * small, working, and security-critical — this duplicates the ~30-line HMAC

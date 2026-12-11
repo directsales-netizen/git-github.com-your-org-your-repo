@@ -11,7 +11,7 @@ const NAV = [
 ];
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
-  // Defense-in-depth beyond src/proxy.ts — belt-and-suspenders in case the
+  // Defense-in-depth beyond src/middleware.ts — belt-and-suspenders in case the
   // proxy matcher config ever drifts (same pattern as the admin dashboard).
   const session = await getCustomerSession();
   if (!session) redirect('/login?from=/account');

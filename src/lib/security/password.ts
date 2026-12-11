@@ -1,6 +1,6 @@
 /**
  * Node-only password hashing (scrypt), shared by admin and customer auth.
- * Never import this from src/proxy.ts or any Edge-runtime session codec —
+ * Never import this from src/middleware.ts or any Edge-runtime session codec —
  * the Edge runtime doesn't have `node:crypto`.
  */
 

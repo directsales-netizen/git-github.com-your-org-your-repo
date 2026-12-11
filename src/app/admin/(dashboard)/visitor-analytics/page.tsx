@@ -12,7 +12,7 @@ import EmptyState from '@/components/admin/EmptyState';
 import VisitorAnalyticsClient from './VisitorAnalyticsClient';
 
 export default async function VisitorAnalyticsPage() {
-  // src/proxy.ts already guarantees a valid admin session before this page
+  // src/middleware.ts already guarantees a valid admin session before this page
   // renders; this route additionally requires SuperAdmin specifically —
   // regular admins/editors/viewers see a restricted notice, never the data.
   const session = await getAdminSession();

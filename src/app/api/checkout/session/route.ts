@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireStripeConfigured } from '@/lib/stripe/client';
 import { setStripeCustomerId } from '@/lib/customer/store';
-import { stashPendingCheckout } from '@/lib/checkout/pendingCheckouts';
+import { stashPendingCheckout, requireDurableCheckoutStorage } from '@/lib/checkout/pendingCheckouts';
 import { prepareDirectCheckout, type CheckoutRequestBody } from '@/lib/checkout/prepareCheckout';
 
 export const runtime = 'nodejs';
@@ -21,6 +21,9 @@ export async function POST(request: NextRequest) {
 
   const { stripe, response } = requireStripeConfigured();
   if (!stripe) return response;
+
+  const storageUnavailable = requireDurableCheckoutStorage();
+  if (storageUnavailable) return storageUnavailable;
 
   // Reuse the account's Stripe Customer across visits (creating it on first
   // checkout) so Stripe can securely store the payment method and offer it
@@ -48,7 +51,7 @@ export async function POST(request: NextRequest) {
     metadata: { customerEmail: email },
   });
 
-  stashPendingCheckout(paymentIntent.id, {
+  await stashPendingCheckout(paymentIntent.id, {
     email,
     name,
     items: verifiedItems,

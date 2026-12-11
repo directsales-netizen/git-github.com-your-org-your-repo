@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requirePayPalConfigured, verifyWebhookSignature } from '@/lib/paypal/client';
 import { getPendingCheckout, deletePendingCheckout } from '@/lib/checkout/pendingCheckouts';
-import { hasProcessedEvent, markEventProcessed } from '@/lib/checkout/processedEvents';
+import { hasProcessedEvent, markEventProcessed, fulfillOnce } from '@/lib/checkout/processedEvents';
 import { fulfillPendingCheckout } from '@/lib/checkout/fulfillPendingCheckout';
 import { recordRefund, findOrderByProviderReference } from '@/lib/chat/orders';
 import { recordDispute } from '@/lib/fraud/disputes';
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
 
   // PayPal delivers webhooks at-least-once — makes redelivery a no-op
   // instead of double-fulfilling an order, same ledger Stripe's webhook uses.
-  if (hasProcessedEvent(`paypal:event:${event.id}`)) {
+  if (await hasProcessedEvent(`paypal:event:${event.id}`)) {
     return NextResponse.json({ received: true });
   }
 
@@ -69,14 +69,11 @@ export async function POST(request: NextRequest) {
     const captureId = event.resource?.id;
 
     if (orderId && captureId) {
-      const pending = getPendingCheckout(orderId);
+      const pending = await getPendingCheckout(orderId);
       if (pending) {
         const idempotencyKey = `paypal:capture:${captureId}`;
-        if (!hasProcessedEvent(idempotencyKey)) {
-          await fulfillPendingCheckout(pending, captureId);
-          markEventProcessed(idempotencyKey);
-        }
-        deletePendingCheckout(orderId);
+        await fulfillOnce(idempotencyKey, () => fulfillPendingCheckout(pending, captureId));
+        await deletePendingCheckout(orderId);
       } else {
         console.warn(`[paypal webhook] No pending checkout found for order ${orderId} — likely already fulfilled by the capture route.`);
       }
@@ -133,6 +130,6 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  markEventProcessed(`paypal:event:${event.id}`);
+  await markEventProcessed(`paypal:event:${event.id}`);
   return NextResponse.json({ received: true });
 }
