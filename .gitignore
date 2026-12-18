@@ -40,6 +40,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Local Netlify folder
+.netlify
 # Cloudflare / OpenNext build output and local secrets
 /.open-next/
 /.wrangler/
