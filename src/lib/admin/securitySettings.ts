@@ -1,6 +1,6 @@
 /**
  * Edge-safe (only uses globalBox — no node:crypto) so it's readable from
- * src/proxy.ts (IP gate, dynamic session TTL) as well as Node route
+ * src/middleware.ts (IP gate, dynamic session TTL) as well as Node route
  * handlers. Same accepted in-memory-only limitation as every other mock
  * store in this app (src/lib/globalStore.ts) — a "Redeploy Site" resets
  * this back to defaults, same as everything else, which is the deliberate

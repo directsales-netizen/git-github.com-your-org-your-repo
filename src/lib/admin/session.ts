@@ -19,7 +19,7 @@ export interface SessionPayload {
   /**
    * Same id the "remember me" refresh token carries when one exists — the
    * revocation handle checked against src/lib/admin/sessionRegistry.ts on
-   * every request in src/proxy.ts, not just at silent-refresh time. Tokens
+   * every request in src/middleware.ts, not just at silent-refresh time. Tokens
    * signed before this field existed simply have it undefined at runtime
    * despite the type; every read site treats a missing/unknown sid as "not
    * revoked" (same convention as sessionRegistry.ts's missing-record case),

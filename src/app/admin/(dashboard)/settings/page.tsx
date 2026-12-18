@@ -7,7 +7,7 @@ import SettingsClient from './SettingsClient';
 import RedeploySection from './RedeploySection';
 
 export default async function AdminSettingsPage() {
-  // src/proxy.ts + the dashboard layout already guarantee a valid admin
+  // src/middleware.ts + the dashboard layout already guarantee a valid admin
   // session; business-wide settings (incl. maintenance mode) are
   // SuperAdmin-only specifically.
   const session = await getAdminSession();

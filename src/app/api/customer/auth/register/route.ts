@@ -6,11 +6,12 @@ import { sendVerificationEmail } from '@/lib/email/resend';
 import { addCustomerRecord } from '@/lib/admin/customers';
 import { findOrCreateLoyaltyMember } from '@/lib/admin/rewards';
 import { createRateLimiter } from '@/lib/security/rateLimit';
+import { getRequestIp } from '@/lib/admin/visitorIntel';
 
 const registerLimiter = createRateLimiter(5, 10 * 60 * 1000);
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get('x-forwarded-for') ?? 'unknown';
+  const ip = getRequestIp(request.headers) ?? 'unknown';
   if (registerLimiter.isRateLimited(ip)) {
     return NextResponse.json({ error: 'Too many attempts. Try again in a few minutes.' }, { status: 429 });
   }

@@ -13,7 +13,7 @@ import { sendSecurityAlertEmail } from '@/lib/email/resend';
 const loginLimiter = createRateLimiter(5, 10 * 60 * 1000);
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get('x-forwarded-for') ?? 'unknown';
+  const ip = getRequestIp(request.headers) ?? 'unknown';
   const securitySettings = await getSecuritySettings();
 
   const isRateLimited = loginLimiter.isRateLimited(ip, {
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
   }
 
-  // Every access token carries a sid now (needed so src/proxy.ts can check
+  // Every access token carries a sid now (needed so src/middleware.ts can check
   // revocation on every request, not just at silent-refresh time) — but a
   // sid only becomes independently revocable via the Active Sessions page
   // once it's also registered, which only happens below when rememberMe is

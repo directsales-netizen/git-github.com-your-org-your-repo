@@ -1,6 +1,6 @@
 /**
  * Node-only, Redis-backed storage for the credentials-vault passkey feature.
- * Never imported from src/proxy.ts — this feature lives entirely under the
+ * Never imported from src/middleware.ts — this feature lives entirely under the
  * already-authenticated /admin/settings/** tree, never the Edge runtime.
  *
  * This is the one piece of state in the vault feature that must survive a

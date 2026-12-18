@@ -8,7 +8,7 @@ import AdminShell from '@/components/admin/AdminShell';
 import type { AdminNotification } from '@/components/admin/AdminTopbar';
 
 export default async function AdminDashboardLayout({ children }: { children: React.ReactNode }) {
-  // Defense-in-depth beyond src/proxy.ts — belt-and-suspenders in case
+  // Defense-in-depth beyond src/middleware.ts — belt-and-suspenders in case
   // the proxy matcher config ever drifts.
   const session = await getAdminSession();
   if (!session) redirect('/admin/login');

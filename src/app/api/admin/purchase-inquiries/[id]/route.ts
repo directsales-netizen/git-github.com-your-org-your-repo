@@ -5,7 +5,7 @@ import { getPurchaseInquiryById, updatePurchaseInquiry } from '@/lib/checkout/in
 import { validateCartItems } from '@/lib/checkout/validateCartItems';
 import { requireStripeConfigured } from '@/lib/stripe/client';
 import { findCustomerAccountByEmail, setStripeCustomerId } from '@/lib/customer/store';
-import { stashPendingCheckout } from '@/lib/checkout/pendingCheckouts';
+import { stashPendingCheckout, requireDurableCheckoutStorage } from '@/lib/checkout/pendingCheckouts';
 import { sendInquiryApprovedEmail, sendInquiryRejectedEmail } from '@/lib/email/resend';
 
 export const runtime = 'nodejs';
@@ -62,6 +62,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: validation.error }, { status: 409 });
     }
 
+    const storageUnavailable = requireDurableCheckoutStorage();
+    if (storageUnavailable) return storageUnavailable;
     const { stripe, response: stripeResponse } = requireStripeConfigured();
     if (!stripe) return stripeResponse;
 
@@ -90,7 +92,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       cancel_url: `${origin}/checkout/cancel`,
     });
 
-    stashPendingCheckout(stripeSession.id, {
+    await stashPendingCheckout(stripeSession.id, {
       email: inquiry.email,
       name: inquiry.name,
       items: validation.items,

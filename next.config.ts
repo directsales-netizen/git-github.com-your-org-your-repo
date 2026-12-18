@@ -10,10 +10,10 @@ const isDev = process.env.NODE_ENV !== "production";
 //
 // 'unsafe-inline' on script-src is a deliberate, temporary weakening — Next.js
 // injects its own inline RSC-hydration bootstrap scripts, and without this
-// (or a per-request nonce threaded through src/proxy.ts's middleware) React
+// (or a per-request nonce threaded through src/middleware.ts's middleware) React
 // never hydrates at all: every onClick across the entire site silently no-ops.
 // Confirmed against both `next dev` and a real `next build && next start`.
-// The correct long-term fix is nonce-based CSP generated in proxy.ts, applied
+// The correct long-term fix is nonce-based CSP generated in middleware.ts, applied
 // site-wide — deliberately not done here since it requires careful surgery on
 // that file's existing session-refresh/revocation logic and deserves its own
 // reviewed pass, not a bundled side-fix. This CSP has never been deployed, so
@@ -36,15 +36,6 @@ const nextConfig: NextConfig = {
   // Removes the `X-Powered-By: Next.js` response header — a small but free
   // reduction in framework fingerprinting for an attacker doing recon.
   poweredByHeader: false,
-
-  // src/lib/chat/generateAssistantReply.ts recursively reads knowledge-base/**
-  // via fs.readdirSync/readFileSync at request time — Vercel's serverless
-  // file tracer can't always detect a recursive directory walk statically,
-  // so without this the folder can silently work in local dev (whole repo
-  // on disk) but be missing from the deployed function bundle.
-  outputFileTracingIncludes: {
-    '/api/chat': ['./knowledge-base/**/*'],
-  },
 
   async redirects() {
     return [

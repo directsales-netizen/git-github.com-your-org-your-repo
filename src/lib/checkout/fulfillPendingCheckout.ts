@@ -1,6 +1,6 @@
 import type { PendingCheckout } from '@/lib/checkout/pendingCheckouts';
 import { createOrder } from '@/lib/chat/orders';
-import { updateProductStock, getProductById } from '@/lib/api';
+import { decrementProductStock } from '@/lib/api';
 import { awardPointsByEmail } from '@/lib/admin/rewards';
 import { recordCustomerOrder } from '@/lib/admin/customers';
 import { sendOrderConfirmationEmail } from '@/lib/email/resend';
@@ -40,8 +40,7 @@ export async function runFulfillmentSideEffects(order: FulfillableOrder): Promis
   const subtotal = order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   for (const item of order.items) {
-    const product = await getProductById(item.productId);
-    if (product) await updateProductStock(item.productId, Math.max(0, product.stock - item.quantity));
+    await decrementProductStock(item.productId, item.quantity);
   }
 
   await Promise.all([

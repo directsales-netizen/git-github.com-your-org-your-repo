@@ -1,6 +1,7 @@
 import type { Product, ProductCategory, ProductFilters, ProductGrade, PublicProduct } from '@/types/product';
 import type { Testimonial } from '@/types/testimonial';
 import { globalBox, globalSingleton } from '@/lib/globalStore';
+import { redis, isRedisConfigured } from '@/lib/redis';
 import { PRODUCT_IMAGE_URLS } from '@/lib/productImages';
 import { REAL_INVENTORY, REAL_INVENTORY_STOCK } from '@/lib/realInventory';
 
@@ -62,18 +63,71 @@ const ALL_PRODUCTS: ProductRecord[] = [
 
 const DEFAULT_LOW_STOCK_THRESHOLD = 5;
 
-// Stock is layered on top of the raw catalog rather than stored per-literal,
-// so admin edits (create/update/delete/adjust stock) mutate these two stores
-// without needing to touch the 36 literal rows above. Resets on server
-// restart, same accepted limitation as the rest of this app's mock data.
-// Stored via globalSingleton/globalBox (see src/lib/globalStore.ts) so
-// admin API route writes are visible to page reads within the same process.
+// Stock and admin edits are layered on top of the raw catalog rather than
+// stored per-literal, so admin edits (create/update/delete/adjust stock)
+// never touch the literal rows above.
+//
+// Persistence: Redis when configured (src/lib/redis.ts). On serverless
+// hosting, in-memory state isn't shared between requests and resets on cold
+// starts — a sale's stock decrement or an admin edit could vanish, letting
+// the same unit sell twice. Without Redis (local dev) the state lives in
+// memory via globalSingleton/globalBox (src/lib/globalStore.ts).
 const stockOverrides = globalSingleton('stockOverrides', () => new Map<string, number>(Object.entries(REAL_INVENTORY_STOCK)));
 const lowStockThresholdOverrides = globalSingleton('lowStockThresholdOverrides', () => new Map<string, number>());
 const productOverrides = globalSingleton('productOverrides', () => new Map<string, Partial<ProductRecord>>());
 const createdProducts = globalSingleton('createdProducts', (): ProductRecord[] => []);
 const deletedProductIds = globalSingleton('deletedProductIds', () => new Set<string>());
 const nextProductIdBox = globalBox('nextProductId', () => 1000);
+
+const INVENTORY_KEYS = {
+  stock: 'inventory:stock',
+  lowStock: 'inventory:low-stock-threshold',
+  overrides: 'inventory:overrides',
+  created: 'inventory:created',
+  deleted: 'inventory:deleted',
+  nextId: 'inventory:nextId',
+} as const;
+/** Matches the in-memory counter's starting point so admin-created product ids stay in the same 1000+ range. */
+const FIRST_CREATED_PRODUCT_ID = 1000;
+
+interface InventoryState {
+  stock: Map<string, number>;
+  lowStock: Map<string, number>;
+  overrides: Map<string, Partial<ProductRecord>>;
+  created: ProductRecord[];
+  deleted: Set<string>;
+}
+
+function numberMap(record: Record<string, unknown> | null): Map<string, number> {
+  return new Map(Object.entries(record ?? {}).map(([key, value]) => [key, Number(value)]));
+}
+
+/** One snapshot of every admin/stock layer, loaded once per call so a page render makes a fixed number of Redis round-trips. */
+async function loadInventoryState(): Promise<InventoryState> {
+  if (!isRedisConfigured()) {
+    return {
+      stock: stockOverrides,
+      lowStock: lowStockThresholdOverrides,
+      overrides: productOverrides,
+      created: createdProducts,
+      deleted: deletedProductIds,
+    };
+  }
+  const [stock, lowStock, overrides, created, deleted] = await Promise.all([
+    redis.hgetall<Record<string, number>>(INVENTORY_KEYS.stock),
+    redis.hgetall<Record<string, number>>(INVENTORY_KEYS.lowStock),
+    redis.hgetall<Record<string, Partial<ProductRecord>>>(INVENTORY_KEYS.overrides),
+    redis.hgetall<Record<string, ProductRecord>>(INVENTORY_KEYS.created),
+    redis.smembers(INVENTORY_KEYS.deleted),
+  ]);
+  return {
+    stock: numberMap(stock),
+    lowStock: numberMap(lowStock),
+    overrides: new Map(Object.entries(overrides ?? {})),
+    created: Object.values(created ?? {}),
+    deleted: new Set(deleted),
+  };
+}
 
 function deriveDefaultStock(record: ProductRecord): number {
   // Deterministic, not random — same product always starts with the same
@@ -83,19 +137,40 @@ function deriveDefaultStock(record: ProductRecord): number {
   return Math.max(0, 40 - Math.round(record.popularity * 0.4));
 }
 
-function withStock(record: ProductRecord): Product {
-  const overrides = productOverrides.get(record.id);
+/** Starting stock before any sale or admin edit: the real on-hand count where known, else the deterministic default. */
+function initialStock(record: ProductRecord): number {
+  return REAL_INVENTORY_STOCK[record.id] ?? deriveDefaultStock(record);
+}
+
+function withStock(record: ProductRecord, state: InventoryState): Product {
+  const overrides = state.overrides.get(record.id);
   const merged = overrides ? { ...record, ...overrides } : record;
   return {
     ...merged,
     imageUrl: merged.imageUrl ?? PRODUCT_IMAGE_URLS[record.id],
-    stock: stockOverrides.get(record.id) ?? deriveDefaultStock(record),
-    lowStockThreshold: lowStockThresholdOverrides.get(record.id) ?? DEFAULT_LOW_STOCK_THRESHOLD,
+    stock: state.stock.get(record.id) ?? initialStock(record),
+    lowStockThreshold: state.lowStock.get(record.id) ?? DEFAULT_LOW_STOCK_THRESHOLD,
   };
 }
 
-function allRecords(): ProductRecord[] {
-  return [...ALL_PRODUCTS, ...createdProducts].filter((record) => !deletedProductIds.has(record.id));
+function allRecords(state: InventoryState): ProductRecord[] {
+  return [...ALL_PRODUCTS, ...state.created].filter((record) => !state.deleted.has(record.id));
+}
+
+async function setStock(id: string, stock: number): Promise<void> {
+  if (isRedisConfigured()) {
+    await redis.hset(INVENTORY_KEYS.stock, { [id]: stock });
+    return;
+  }
+  stockOverrides.set(id, stock);
+}
+
+async function setLowStockThreshold(id: string, threshold: number): Promise<void> {
+  if (isRedisConfigured()) {
+    await redis.hset(INVENTORY_KEYS.lowStock, { [id]: threshold });
+    return;
+  }
+  lowStockThresholdOverrides.set(id, threshold);
 }
 
 /**
@@ -118,9 +193,10 @@ const TESTIMONIALS = globalSingleton('testimonials', (): Testimonial[] => [
 ]);
 
 export async function getFeaturedProducts(): Promise<PublicProduct[]> {
-  return ALL_PRODUCTS.filter((record) => !deletedProductIds.has(record.id))
+  const state = await loadInventoryState();
+  return ALL_PRODUCTS.filter((record) => !state.deleted.has(record.id))
     .slice(0, 6)
-    .map(withStock)
+    .map((record) => withStock(record, state))
     .map(toPublicProduct);
 }
 
@@ -168,7 +244,8 @@ export async function getProducts(filters: ProductFilters = {}): Promise<{
     page: requestedPage,
   } = filters;
 
-  let results = allRecords();
+  const state = await loadInventoryState();
+  let results = allRecords(state);
 
   if (category) results = results.filter((product) => product.category === category);
   if (grade) results = results.filter((product) => product.grade === grade);
@@ -204,7 +281,7 @@ export async function getProducts(filters: ProductFilters = {}): Promise<{
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(requestedPage ?? 1, 1), totalPages);
   const start = (page - 1) * PAGE_SIZE;
-  const products = sorted.slice(start, start + PAGE_SIZE).map(withStock).map(toPublicProduct);
+  const products = sorted.slice(start, start + PAGE_SIZE).map((record) => withStock(record, state)).map(toPublicProduct);
 
   return { products, total, page, pageSize: PAGE_SIZE, totalPages };
 }
@@ -234,22 +311,28 @@ function slugify(title: string): string {
  * re-derive authoritative price/stock instead of trusting the request body.
  */
 export async function getProductById(id: string): Promise<Product | null> {
-  const record = allRecords().find((p) => p.id === id);
-  return record ? withStock(record) : null;
+  const state = await loadInventoryState();
+  const record = allRecords(state).find((p) => p.id === id);
+  return record ? withStock(record, state) : null;
 }
 
 export async function getAllProductsAdmin(): Promise<Product[]> {
-  return allRecords().map(withStock);
+  const state = await loadInventoryState();
+  return allRecords(state).map((record) => withStock(record, state));
 }
 
 export async function getLowStockProducts(): Promise<Product[]> {
-  return allRecords()
-    .map(withStock)
-    .filter((product) => product.stock <= product.lowStockThreshold);
+  return (await getAllProductsAdmin()).filter((product) => product.stock <= product.lowStockThreshold);
+}
+
+async function nextCreatedProductId(): Promise<string> {
+  if (!isRedisConfigured()) return String(nextProductIdBox.current++);
+  const n = await redis.incr(INVENTORY_KEYS.nextId);
+  return String(FIRST_CREATED_PRODUCT_ID + n - 1);
 }
 
 export async function createProduct(input: ProductInput): Promise<Product> {
-  const id = String(nextProductIdBox.current++);
+  const id = await nextCreatedProductId();
   const record: ProductRecord = {
     id,
     slug: `${slugify(input.title)}-${id}`,
@@ -263,41 +346,81 @@ export async function createProduct(input: ProductInput): Promise<Product> {
     dateAdded: new Date().toISOString().slice(0, 10),
     popularity: 0,
   };
-  createdProducts.push(record);
-  stockOverrides.set(id, input.stock);
-  if (input.lowStockThreshold !== undefined) lowStockThresholdOverrides.set(id, input.lowStockThreshold);
-  return withStock(record);
+  if (isRedisConfigured()) {
+    await redis.hset(INVENTORY_KEYS.created, { [id]: record });
+  } else {
+    createdProducts.push(record);
+  }
+  await setStock(id, input.stock);
+  if (input.lowStockThreshold !== undefined) await setLowStockThreshold(id, input.lowStockThreshold);
+  return (await getProductById(id)) ?? withStock(record, await loadInventoryState());
 }
 
 export async function updateProduct(id: string, patch: Partial<ProductInput>): Promise<Product | null> {
-  const record = allRecords().find((p) => p.id === id);
+  const state = await loadInventoryState();
+  const record = allRecords(state).find((p) => p.id === id);
   if (!record) return null;
 
   const { stock, lowStockThreshold, ...rest } = patch;
   if (Object.keys(rest).length > 0) {
-    productOverrides.set(id, { ...productOverrides.get(id), ...rest });
+    const merged = { ...state.overrides.get(id), ...rest };
+    if (isRedisConfigured()) {
+      await redis.hset(INVENTORY_KEYS.overrides, { [id]: merged });
+    } else {
+      productOverrides.set(id, merged);
+    }
   }
-  if (stock !== undefined) stockOverrides.set(id, stock);
-  if (lowStockThreshold !== undefined) lowStockThresholdOverrides.set(id, lowStockThreshold);
+  if (stock !== undefined) await setStock(id, stock);
+  if (lowStockThreshold !== undefined) await setLowStockThreshold(id, lowStockThreshold);
 
-  return withStock({ ...record, ...productOverrides.get(id) });
+  return getProductById(id);
 }
 
 export async function updateProductStock(id: string, stock: number): Promise<Product | null> {
-  const record = allRecords().find((p) => p.id === id);
-  if (!record) return null;
-  stockOverrides.set(id, Math.max(0, stock));
-  return withStock({ ...record, ...productOverrides.get(id) });
+  const state = await loadInventoryState();
+  if (!allRecords(state).some((p) => p.id === id)) return null;
+  await setStock(id, Math.max(0, stock));
+  return getProductById(id);
+}
+
+/**
+ * Atomic decrement for completed sales. Unlike read-then-updateProductStock,
+ * two orders for the same unit landing at once on different instances can't
+ * both read "1 left" and both write 0 — each subtracts from the live count.
+ */
+export async function decrementProductStock(id: string, quantity: number): Promise<void> {
+  const record = [...ALL_PRODUCTS, ...(await loadInventoryState()).created].find((p) => p.id === id);
+  if (!record) return;
+
+  if (!isRedisConfigured()) {
+    const current = stockOverrides.get(id) ?? initialStock(record);
+    stockOverrides.set(id, Math.max(0, current - quantity));
+    return;
+  }
+
+  // Seed the starting count first (no-op if a count already exists), so the
+  // decrement subtracts from the real number rather than from zero.
+  await redis.hsetnx(INVENTORY_KEYS.stock, id, initialStock(record));
+  const remaining = await redis.hincrby(INVENTORY_KEYS.stock, id, -quantity);
+  if (remaining < 0) {
+    console.error(`[inventory] Product ${id} oversold by ${-remaining} — stock clamped to 0. Check this order before shipping.`);
+    await redis.hset(INVENTORY_KEYS.stock, { [id]: 0 });
+  }
 }
 
 export async function deleteProduct(id: string): Promise<boolean> {
-  const exists = [...ALL_PRODUCTS, ...createdProducts].some((p) => p.id === id);
+  const state = await loadInventoryState();
+  const exists = [...ALL_PRODUCTS, ...state.created].some((p) => p.id === id);
   if (!exists) return false;
 
-  // Original 36 catalog rows are never spliced out of ALL_PRODUCTS (keeps
-  // the storefront dataset's ids/order intact); deletion is tracked via a
-  // filter set instead, applied by allRecords()/getFeaturedProducts() so a
-  // deleted product genuinely disappears everywhere, not just zeroed out.
-  deletedProductIds.add(id);
+  // Original catalog rows are never spliced out of ALL_PRODUCTS (keeps the
+  // storefront dataset's ids/order intact); deletion is tracked via a filter
+  // set instead, applied by allRecords()/getFeaturedProducts() so a deleted
+  // product genuinely disappears everywhere, not just zeroed out.
+  if (isRedisConfigured()) {
+    await redis.sadd(INVENTORY_KEYS.deleted, id);
+  } else {
+    deletedProductIds.add(id);
+  }
   return true;
 }

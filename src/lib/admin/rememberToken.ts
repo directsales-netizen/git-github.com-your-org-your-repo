@@ -1,7 +1,7 @@
 /**
  * Edge-safe "keep me logged in" refresh-token signing/verification (Web
  * Crypto only — no `node:crypto`, since this module is imported by
- * src/proxy.ts, which runs on the Edge runtime). Deliberately a separate
+ * src/middleware.ts, which runs on the Edge runtime). Deliberately a separate
  * codec from src/lib/admin/session.ts rather than a shared one, following
  * the same convention src/lib/customer/session.ts already established —
  * duplicates the ~30-line HMAC codec instead of risking a shared

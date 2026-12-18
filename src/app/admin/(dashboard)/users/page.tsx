@@ -6,7 +6,7 @@ import EmptyState from '@/components/admin/EmptyState';
 import UsersClient from './UsersClient';
 
 export default async function AdminUsersPage() {
-  // src/proxy.ts + the dashboard layout already guarantee a valid admin
+  // src/middleware.ts + the dashboard layout already guarantee a valid admin
   // session; managing accounts/roles is SuperAdmin-only specifically.
   const session = await getAdminSession();
 
